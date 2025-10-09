@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QDateEdit,
 )
 from PyQt6.QtCore import QDate
+from PyQt6.QtGui import QColor
 
 conn = sqlite3.connect("diet_tracker.db")
 cursor = conn.cursor()
@@ -76,11 +77,18 @@ class DietTracker(QMainWindow):
         self.date_input.setDate(QDate.currentDate())
         self.date_input.setCalendarPopup(True)
 
+        self.target_input = QLineEdit()
+        self.target_input.setPlaceholderText("Enter target calories for today")
+        self.warning_label = QLabel("")
+        self.warning_label.setStyleSheet("color: red; font-weight: bold;")
+
         self.add_btn = QPushButton("Add Meal")
         self.update_btn = QPushButton("Update Meal")
         self.delete_btn = QPushButton("Delete Meal")
-        self.refresh_btn = QPushButton("Refresh")
-        self.total_label = QLabel("Total Calories Today: 0")
+
+        # 🔹 New label for total calorie summary
+        self.summary_label = QLabel("Total Calorie Consumed: 0 kcal")
+        self.summary_label.setStyleSheet("font-weight: bold; color: #1b5e20; font-size: 14px;")
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
@@ -96,12 +104,13 @@ class DietTracker(QMainWindow):
         form_layout.addWidget(self.meal_type_input)
         form_layout.addWidget(QLabel("Date:"))
         form_layout.addWidget(self.date_input)
-
+        form_layout.addWidget(QLabel("Calorie Target:"))
+        form_layout.addWidget(self.target_input)
+        form_layout.addWidget(self.warning_label)
         form_layout.addWidget(self.add_btn)
         form_layout.addWidget(self.update_btn)
         form_layout.addWidget(self.delete_btn)
-        form_layout.addWidget(self.refresh_btn)
-        form_layout.addWidget(self.total_label)
+        form_layout.addWidget(self.summary_label)
 
         layout = QHBoxLayout()
         layout.addLayout(form_layout)
@@ -111,11 +120,48 @@ class DietTracker(QMainWindow):
         container.setLayout(layout)
         self.setCentralWidget(container)
 
+        self.setStyleSheet("""
+            QMainWindow {
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #e8f5e9, stop: 1 #a5d6a7
+                );
+            }
+            QLabel {
+                font-weight: bold;
+                color: #1b5e20;
+            }
+            QPushButton {
+                background-color: #ffffff;
+                border: 2px solid #43a047;
+                border-radius: 6px;
+                padding: 6px;
+                font-weight: bold;
+                color: #1b5e20;
+            }
+            QPushButton:hover {
+                background-color: #c8e6c9;
+            }
+            QLineEdit, QComboBox, QDateEdit {
+                background-color: #ffffff;
+                border: 1px solid #81c784;
+                border-radius: 4px;
+                padding: 4px;
+                color: #1b5e20;
+            }
+            QTableWidget {
+                background-color: #ffffff;
+                border: 2px solid #66bb6a;
+                border-radius: 8px;
+                color: black;
+            }
+        """)
+
         self.add_btn.clicked.connect(self.add_meal)
         self.update_btn.clicked.connect(self.update_meal)
         self.delete_btn.clicked.connect(self.delete_meal)
-        self.refresh_btn.clicked.connect(self.load_meals)
         self.table.cellClicked.connect(self.cell_clicked)
+        self.target_input.textChanged.connect(self.check_target)
 
         self.load_meals()
 
@@ -128,6 +174,7 @@ class DietTracker(QMainWindow):
             add_meal(name, int(calories), meal_type, date)
             self.load_meals()
             self.clear_inputs()
+            self.check_target()
 
     def update_meal(self):
         global editing_id
@@ -142,6 +189,7 @@ class DietTracker(QMainWindow):
             self.load_meals()
             self.clear_inputs()
             editing_id = None
+            self.check_target()
 
     def delete_meal(self):
         global editing_id
@@ -151,6 +199,7 @@ class DietTracker(QMainWindow):
         self.load_meals()
         self.clear_inputs()
         editing_id = None
+        self.check_target()
 
     def cell_clicked(self, row, column):
         global editing_id
@@ -167,14 +216,42 @@ class DietTracker(QMainWindow):
             row_number = self.table.rowCount()
             self.table.insertRow(row_number)
             for column_number, data in enumerate(row_data):
-                self.table.setItem(row_number, column_number, QTableWidgetItem(str(data)))
-        self.total_label.setText(f"Total Calories Today: {total_calories(today)}")
+                item = QTableWidgetItem(str(data))
+                self.table.setItem(row_number, column_number, item)
+
+            calories = int(row_data[2])
+            if calories <= 300:
+                color = QColor(144, 238, 144, 100)
+            elif 300 < calories <= 700:
+                color = QColor(255, 255, 153, 100)
+            else:
+                color = QColor(255, 99, 71, 150)  # strong red for high amounts
+
+            for col in range(self.table.columnCount()):
+                self.table.item(row_number, col).setBackground(color)
+
+        total = total_calories(today)
+        self.summary_label.setText(f"Total Calorie Consumed: {total} kcal")
+        self.check_target()
 
     def clear_inputs(self):
         self.name_input.clear()
         self.calories_input.clear()
         self.meal_type_input.setCurrentIndex(0)
         self.date_input.setDate(QDate.currentDate())
+
+    def check_target(self):
+        today = self.date_input.date().toString("yyyy-MM-dd")
+        total = total_calories(today)
+        target = self.target_input.text().strip()
+        if target.isdigit():
+            if total > int(target):
+                self.warning_label.setText("⚠️ Calorie target exceeded!")
+            else:
+                self.warning_label.setText("💚 Calorie is within target!")
+        else:
+            self.warning_label.setText("")
+
 
 app = QApplication(sys.argv)
 window = DietTracker()
